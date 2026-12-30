@@ -132,8 +132,44 @@ public class MainActivity extends Activity {
         else status.setText("Разрешение VPN не дано");
     }
 
+    static final String[] SERVICE_RANGES = {
+        // Telegram
+        "91.108.0.0/16","149.154.160.0/20","185.76.151.0/24",
+        // Meta (WhatsApp/Facebook/Instagram)
+        "31.13.64.0/18","157.240.0.0/16","185.60.216.0/22","69.63.176.0/20",
+        "69.171.224.0/19","74.119.76.0/22","103.4.96.0/22","129.134.0.0/16",
+        "173.252.64.0/18","179.60.192.0/22","185.89.216.0/22","204.15.20.0/22",
+        // Google / YouTube
+        "142.250.0.0/15","172.217.0.0/16","216.58.192.0/19","74.125.0.0/16",
+        "108.177.0.0/17","173.194.0.0/16","209.85.128.0/17","64.233.160.0/19",
+        "66.102.0.0/20","72.14.192.0/18","203.208.32.0/19","220.181.0.0/16"
+    };
+    static volatile java.util.List<String> blockedPrefixes = null;
+
+    void loadBlocked() {
+        if (blockedPrefixes != null) return;
+        java.util.List<String> list = new java.util.ArrayList<>();
+        try {
+            okhttp3.OkHttpClient client = new okhttp3.OkHttpClient();
+            for (String url : new String[]{
+                "https://antifilter.download/list/ipsum.lst",
+                "https://community.antifilter.download/list/community.lst"}) {
+                try (okhttp3.Response r = client.newCall(
+                        new okhttp3.Request.Builder().url(url).build()).execute()) {
+                    String body = r.body().string();
+                    for (String line : body.split("\n")) {
+                        line = line.trim();
+                        if (line.matches("\\d+\\.\\d+\\.\\d+\\.\\d+/\\d+")) list.add(line);
+                    }
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
+        blockedPrefixes = list;
+    }
+
     void connect() {
         try {
+            loadBlocked();
             SharedPreferences prefs = getSharedPreferences("warp", MODE_PRIVATE);
             if (!prefs.contains("privateKey")) register(prefs);
             // measure all endpoints, pick fastest handshake
@@ -219,8 +255,16 @@ public class MainActivity extends Activity {
         Peer.Builder pb = new Peer.Builder();
         pb.setPublicKey(Key.fromBase64(prefs.getString("peerKey", "")));
         pb.setEndpoint(InetEndpoint.parse(endpoint));
-        pb.addAllowedIp(InetNetwork.parse("0.0.0.0/0"));
-        pb.addAllowedIp(InetNetwork.parse("::/0"));
+        // split tunneling: apps' services + all RU-blocked prefixes (antifilter)
+        for (String r : SERVICE_RANGES) {
+            try { pb.addAllowedIp(InetNetwork.parse(r)); } catch (Exception ignored) {}
+        }
+        if (blockedPrefixes != null) {
+            for (String r : blockedPrefixes) {
+                try { pb.addAllowedIp(InetNetwork.parse(r)); } catch (Exception ignored) {}
+            }
+        }
+        pb.addAllowedIp(InetNetwork.parse("1.1.1.1/32"));
         pb.setPersistentKeepalive(25);
         return new Config.Builder().setInterface(ib.build()).addPeer(pb.build()).build();
     }
