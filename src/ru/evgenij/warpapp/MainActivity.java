@@ -117,24 +117,36 @@ public class MainActivity extends Activity {
         try {
             SharedPreferences prefs = getSharedPreferences("warp", MODE_PRIVATE);
             if (!prefs.contains("privateKey")) register(prefs);
-            for (int attempt = 0; attempt < ENDPOINTS.length; attempt++) {
-                String ep = ENDPOINTS[(endpointIdx + attempt) % ENDPOINTS.length];
+            // measure all endpoints, pick fastest handshake
+            String bestEp = null; long bestMs = Long.MAX_VALUE;
+            for (String ep : ENDPOINTS) {
                 Config cfg = buildConfig(prefs, ep);
                 backend.setState(tunnel, Tunnel.State.DOWN, null);
+                long t0 = System.currentTimeMillis();
                 backend.setState(tunnel, Tunnel.State.UP, cfg);
                 running = true;
-                // wait for handshake
-                for (int i = 0; i < 8; i++) {
-                    Thread.sleep(1000);
-                    long hs = backend.getStatistics(tunnel).totalRx();
-                    if (hs > 0) {
-                        endpointIdx = (endpointIdx + attempt) % ENDPOINTS.length;
-                        lastState = "Zello, WhatsApp, Telegram, Facebook, YouTube, Instagram. Теперь шахтёры и никто кроме тебя их не видит 🤫"; runOnUiThread(() -> status.setText(lastState));
-                        watch(prefs);
-                        return;
+                for (int i = 0; i < 6; i++) {
+                    Thread.sleep(500);
+                    if (backend.getStatistics(tunnel).totalRx() > 0) {
+                        long ms = System.currentTimeMillis() - t0;
+                        if (ms < bestMs) { bestMs = ms; bestEp = ep; }
+                        break;
                     }
                 }
-                lastState = "Копаю туннель, когда докопаю — сообщу"; runOnUiThread(() -> status.setText(lastState));
+                runOnUiThread(() -> status.setText(lastState));
+            }
+            if (bestEp != null) {
+                Config cfg = buildConfig(prefs, bestEp);
+                backend.setState(tunnel, Tunnel.State.DOWN, null);
+                backend.setState(tunnel, Tunnel.State.UP, cfg);
+                for (int i = 0; i < 10; i++) {
+                    Thread.sleep(500);
+                    if (backend.getStatistics(tunnel).totalRx() > 0) break;
+                }
+                lastState = "Zello, WhatsApp, Telegram, Facebook, YouTube, Instagram. Теперь шахтёры и никто кроме тебя их не видит 🤫";
+                runOnUiThread(() -> status.setText(lastState));
+                watch(prefs);
+                return;
             }
             // all endpoints failed: regenerate config and keep trying silently
             lastState = "Копаю туннель, когда докопаю — сообщу"; runOnUiThread(() -> status.setText(lastState));
