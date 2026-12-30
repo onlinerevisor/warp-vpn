@@ -98,6 +98,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        String err = getSharedPreferences("warp", MODE_PRIVATE).getString("lastError", "");
+        if (!err.isEmpty() && !running) lastState = err;
         status.setText(lastState);
         new Thread(() -> {
             try {
@@ -223,7 +225,9 @@ public class MainActivity extends Activity {
             if (gen == generation && running) connect(gen);
         } catch (Exception e) {
             if (gen != generation || !running) return;
-            lastState = "Ошибка: " + e.getMessage() + " — повторяю";
+            lastState = "Ошибка: " + e.getClass().getSimpleName() + " " + e.getMessage();
+            getSharedPreferences("warp", MODE_PRIVATE).edit()
+                .putString("lastError", lastState).apply();
             runOnUiThread(() -> status.setText(lastState));
             try { Thread.sleep(5000); } catch (InterruptedException ignored) {}
             if (gen == generation && running) connect(gen);
