@@ -150,7 +150,9 @@ public class MainActivity extends Activity {
         if (blockedPrefixes != null) return;
         java.util.List<String> list = new java.util.ArrayList<>();
         try {
-            okhttp3.OkHttpClient client = new okhttp3.OkHttpClient();
+            okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder()
+                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build();
             for (String url : new String[]{
                 "https://antifilter.download/list/ipsum.lst",
                 "https://community.antifilter.download/list/community.lst"}) {
@@ -174,6 +176,8 @@ public class MainActivity extends Activity {
             if (!prefs.contains("privateKey")) register(prefs);
             // measure all endpoints, pick fastest handshake
             String bestEp = null; long bestMs = Long.MAX_VALUE;
+            java.util.List<String> savedBlocked = blockedPrefixes;
+            blockedPrefixes = null;
             for (String ep : ENDPOINTS) {
                 Config cfg = buildConfig(prefs, ep);
                 backend.setState(tunnel, Tunnel.State.DOWN, null);
@@ -190,6 +194,7 @@ public class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> status.setText(lastState));
             }
+            blockedPrefixes = savedBlocked;
             if (bestEp != null) {
                 Config cfg = buildConfig(prefs, bestEp);
                 backend.setState(tunnel, Tunnel.State.DOWN, null);
