@@ -7,8 +7,8 @@ mkdir -p classes gen aar
 cd aar && unzip -q ../libs/tunnel-1.0.20251231.aar && cd ..
 aapt2 compile --dir res -o res.zip
 aapt2 link -o base.apk -R res.zip -A assets -I ~/android-sdk/platforms/android-35/android.jar --manifest AndroidManifest.xml --java gen
-javac -encoding UTF-8 -source 17 -target 17 -cp ~/android-sdk/platforms/android-35/android.jar:aar/classes.jar -d classes $(find src -name '*.java')
-d8 --lib ~/android-sdk/platforms/android-35/android.jar --output . $(find classes -name '*.class') aar/classes.jar
+javac -encoding UTF-8 -source 17 -target 17 -cp ~/android-sdk/platforms/android-35/android.jar:aar/classes.jar:libs/okhttp-4.12.0.jar:libs/okio-jvm-3.6.0.jar:libs/kotlin-stdlib-1.8.21.jar -d classes $(find src -name '*.java')
+d8 --lib ~/android-sdk/platforms/android-35/android.jar --output . $(find classes -name '*.class') aar/classes.jar libs/okhttp-4.12.0.jar libs/okio-jvm-3.6.0.jar libs/kotlin-stdlib-1.8.21.jar
 zip -q base.apk classes.dex
 mkdir -p lib
 cp -r aar/jni/* lib/ 2>/dev/null || true

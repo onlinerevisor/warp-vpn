@@ -180,22 +180,19 @@ public class MainActivity extends Activity {
         body.put("serial_number", "");
         body.put("locale", "ru_RU");
         body.put("type", "Android");
-        HttpURLConnection c = (HttpURLConnection) new URL(
-            "https://api.cloudflareclient.com/v0a5641/reg").openConnection();
-        c.setRequestMethod("POST");
-        c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("User-Agent", "okhttp/3.12.1");
-        c.setRequestProperty("CF-Client-Version", "a-6.33-3596");
-        c.setDoOutput(true);
-        try (OutputStream os = c.getOutputStream()) {
-            os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        okhttp3.OkHttpClient client = new okhttp3.OkHttpClient();
+        okhttp3.Request req = new okhttp3.Request.Builder()
+            .url("https://api.cloudflareclient.com/v0a5641/reg")
+            .header("User-Agent", "okhttp/3.12.1")
+            .header("CF-Client-Version", "a-6.33-3596")
+            .post(okhttp3.RequestBody.create(body.toString(),
+                okhttp3.MediaType.parse("application/json")))
+            .build();
+        String respText;
+        try (okhttp3.Response r = client.newCall(req).execute()) {
+            respText = r.body().string();
         }
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(
-                c.getResponseCode() < 400 ? c.getInputStream() : c.getErrorStream()))) {
-            String line; while ((line = r.readLine()) != null) sb.append(line);
-        }
-        JSONObject resp = new JSONObject(sb.toString());
+        JSONObject resp = new JSONObject(respText);
         JSONObject cfg = resp.getJSONObject("config");
         JSONObject peer = cfg.getJSONArray("peers").getJSONObject(0);
         JSONObject iface = cfg.getJSONObject("interface");
