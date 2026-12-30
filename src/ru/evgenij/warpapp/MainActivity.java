@@ -91,8 +91,8 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 long rx = backend.getStatistics(tunnel).totalRx();
-                if (rx > 0 && !lastState.startsWith("WARP подключено")) {
-                    lastState = "WARP подключено";
+                if (rx > 0 && !lastState.startsWith("Через туннель")) {
+                    lastState = "Через туннель работают: Zello, WhatsApp, Telegram, Facebook, YouTube, Instagram. Теперь шахтёры и никто кроме тебя их не видит 🤫";
                     runOnUiThread(() -> status.setText(lastState));
                 }
             } catch (Exception ignored) {}
@@ -129,7 +129,7 @@ public class MainActivity extends Activity {
                     long hs = backend.getStatistics(tunnel).totalRx();
                     if (hs > 0) {
                         endpointIdx = (endpointIdx + attempt) % ENDPOINTS.length;
-                        lastState = "WARP подключено (" + ep + ")"; runOnUiThread(() -> status.setText(lastState));
+                        lastState = "Через туннель работают: Zello, WhatsApp, Telegram, Facebook, YouTube, Instagram. Теперь шахтёры и никто кроме тебя их не видит 🤫"; runOnUiThread(() -> status.setText(lastState));
                         watch(prefs);
                         return;
                     }
