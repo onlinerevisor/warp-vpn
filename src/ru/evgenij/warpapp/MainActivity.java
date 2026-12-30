@@ -286,6 +286,48 @@ public class MainActivity extends Activity {
         return new Config.Builder().setInterface(ib.build()).addPeer(pb.build()).build();
     }
 
+    static okhttp3.Dns dohDns() {
+        return hostname -> {
+            try { return okhttp3.Dns.SYSTEM.lookup(hostname); }
+            catch (Exception e) {
+              try {
+                // manual DNS query to 1.1.1.1
+                java.io.ByteArrayOutputStream q = new java.io.ByteArrayOutputStream();
+                q.write(new byte[]{0x12,0x34,0x01,0x00,0x00,0x01,0x00,0x00,0x00,0x00,0x00,0x00});
+                for (String part : hostname.split("\\.")) { q.write(part.length()); q.write(part.getBytes("UTF-8")); }
+                q.write(0); q.write(new byte[]{0x00,0x01,0x00,0x01});
+                java.net.DatagramSocket sock = new java.net.DatagramSocket();
+                sock.setSoTimeout(5000);
+                byte[] qb = q.toByteArray();
+                sock.send(new java.net.DatagramPacket(qb, qb.length,
+                    java.net.InetAddress.getByName("1.1.1.1"), 53));
+                byte[] buf = new byte[1024];
+                java.net.DatagramPacket resp = new java.net.DatagramPacket(buf, buf.length);
+                sock.receive(resp); sock.close();
+                java.util.List<java.net.InetAddress> out = new java.util.ArrayList<>();
+                int pos = 12;
+                while (buf[pos] != 0) pos += buf[pos] + 1;
+                pos += 5;
+                int answers = ((buf[6] & 0xff) << 8) | (buf[7] & 0xff);
+                for (int i = 0; i < answers; i++) {
+                    if ((buf[pos] & 0xc0) == 0xc0) pos += 2;
+                    else { while (buf[pos] != 0) pos += buf[pos] + 1; pos++; }
+                    int type = ((buf[pos] & 0xff) << 8) | (buf[pos+1] & 0xff);
+                    int rdlen = ((buf[pos+8] & 0xff) << 8) | (buf[pos+9] & 0xff);
+                    pos += 10;
+                    if (type == 1 && rdlen == 4)
+                        out.add(java.net.InetAddress.getByAddress(
+                            new byte[]{buf[pos],buf[pos+1],buf[pos+2],buf[pos+3]}));
+                    pos += rdlen;
+                }
+                if (out.isEmpty()) throw new java.net.UnknownHostException(hostname);
+                return out;
+              } catch (java.net.UnknownHostException u) { throw u; }
+              catch (Exception ex) { throw new java.net.UnknownHostException(hostname); }
+            }
+        };
+    }
+
     void register(SharedPreferences prefs) throws Exception {
         KeyPair kp = new KeyPair();
         JSONObject body = new JSONObject();
@@ -297,7 +339,7 @@ public class MainActivity extends Activity {
         body.put("serial_number", "");
         body.put("locale", "ru_RU");
         body.put("type", "Android");
-        okhttp3.OkHttpClient client = new okhttp3.OkHttpClient();
+        okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder().dns(dohDns()).build();
         okhttp3.Request req = new okhttp3.Request.Builder()
             .url("https://api.cloudflareclient.com/v0a5641/reg")
             .header("User-Agent", "okhttp/3.12.1")
