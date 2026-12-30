@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     Backend backend;
     Tunnel tunnel;
     volatile boolean running = false;
+    volatile int generation = 0;
     int endpointIdx = 0;
 
     @Override protected void onCreate(Bundle b) {
@@ -110,6 +111,7 @@ public class MainActivity extends Activity {
     }
     void stopWarp() {
         running = false;
+        generation++;
         new Thread(() -> {
             try { backend.setState(tunnel, Tunnel.State.DOWN, null); } catch (Exception ignored) {}
             lastState = "Не подключено";
@@ -124,7 +126,9 @@ public class MainActivity extends Activity {
             return;
         }
         lastState = "Копаю туннель, когда докопаю — сообщу"; status.setText(lastState); if (anim != null) anim.setMode(1);
-        new Thread(this::connect).start();
+        running = true;
+        int gen = ++generation;
+        new Thread(() -> connect(gen)).start();
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -169,7 +173,7 @@ public class MainActivity extends Activity {
         blockedPrefixes = list;
     }
 
-    void connect() {
+    void connect(int gen) {
         try {
             loadBlocked();
             SharedPreferences prefs = getSharedPreferences("warp", MODE_PRIVATE);
@@ -179,6 +183,7 @@ public class MainActivity extends Activity {
             java.util.List<String> savedBlocked = blockedPrefixes;
             blockedPrefixes = null;
             for (String ep : ENDPOINTS) {
+                if (gen != generation || !running) return;
                 Config cfg = buildConfig(prefs, ep);
                 backend.setState(tunnel, Tunnel.State.DOWN, null);
                 long t0 = System.currentTimeMillis();
@@ -215,12 +220,13 @@ public class MainActivity extends Activity {
                 register(prefs);
             } catch (Exception ignored) { Thread.sleep(5000); }
             endpointIdx = 0;
-            connect();
+            if (gen == generation && running) connect(gen);
         } catch (Exception e) {
-            // silent retry: keep trying until connected
-            lastState = "Копаю туннель, когда докопаю — сообщу"; runOnUiThread(() -> status.setText(lastState));
+            if (gen != generation || !running) return;
+            lastState = "Ошибка: " + e.getMessage() + " — повторяю";
+            runOnUiThread(() -> status.setText(lastState));
             try { Thread.sleep(5000); } catch (InterruptedException ignored) {}
-            connect();
+            if (gen == generation && running) connect(gen);
         }
     }
 
@@ -235,7 +241,7 @@ public class MainActivity extends Activity {
                     if (++still >= 3) {
                         runOnUiThread(() -> status.setText("Соединение потеряно, переподключаюсь…"));
                         endpointIdx = (endpointIdx + 1) % ENDPOINTS.length;
-                        connect();
+                        if (running) connect(generation);
                         return;
                     }
                 } else { still = 0; lastRx = rx; }
