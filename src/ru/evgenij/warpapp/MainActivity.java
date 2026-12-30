@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     };
 
     TextView status;
+    AnimView anim;
     static volatile String lastState = "Не подключено";
     static MainActivity instance;
     Backend backend;
@@ -74,6 +75,10 @@ public class MainActivity extends Activity {
         btn.setOnClickListener(v -> startWarp());
         root.addView(btn);
         root.addView(status);
+        anim = new AnimView(this);
+        anim.setLayoutParams(new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 700));
+        root.addView(anim);
         setContentView(root);
         backend = new GoBackend(this);
         tunnel = new Tunnel() {
@@ -104,7 +109,7 @@ public class MainActivity extends Activity {
             startActivityForResult(prep, 1);
             return;
         }
-        lastState = "Копаю туннель, когда докопаю — сообщу"; status.setText(lastState);
+        lastState = "Копаю туннель, когда докопаю — сообщу"; status.setText(lastState); if (anim != null) anim.setMode(1);
         new Thread(this::connect).start();
     }
 
@@ -144,7 +149,7 @@ public class MainActivity extends Activity {
                     if (backend.getStatistics(tunnel).totalRx() > 0) break;
                 }
                 lastState = "Zello, WhatsApp, Telegram, Facebook, YouTube, Instagram. Теперь шахтёры и никто кроме тебя их не видит 🤫";
-                runOnUiThread(() -> status.setText(lastState));
+                runOnUiThread(() -> { status.setText(lastState); if (anim != null) anim.setMode(2); });
                 watch(prefs);
                 return;
             }
