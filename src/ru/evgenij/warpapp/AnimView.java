@@ -110,7 +110,7 @@ public class AnimView extends View {
                     poly(cv, new float[]{rx,ry, rx+24,ry+10, rx+11,ry+28}, Color.rgb(105,105,120));
                 }
             }
-            float trainX = -200 + t / 14f;
+            float trainX = -200 + t / 4.7f;
             if (trainX < 1450) train(cv, trainX, 560);
             else { postInvalidateDelayed(1000); return; }
         } else {
