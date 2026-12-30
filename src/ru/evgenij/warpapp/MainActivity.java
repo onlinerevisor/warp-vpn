@@ -114,16 +114,21 @@ public class MainActivity extends Activity {
                         return;
                     }
                 }
-                runOnUiThread(() -> status.setText("Сервер " + ep + " не ответил, пробую следующий…"));
+                runOnUiThread(() -> status.setText("Подключаюсь…"));
             }
-            // all endpoints failed: regenerate config once
-            runOnUiThread(() -> status.setText("Запрашиваю новую конфигурацию…"));
-            prefs.edit().clear().apply();
-            register(prefs);
+            // all endpoints failed: regenerate config and keep trying silently
+            runOnUiThread(() -> status.setText("Подключаюсь…"));
+            try {
+                prefs.edit().clear().apply();
+                register(prefs);
+            } catch (Exception ignored) { Thread.sleep(5000); }
             endpointIdx = 0;
             connect();
         } catch (Exception e) {
-            runOnUiThread(() -> status.setText("Ошибка: " + e.getMessage()));
+            // silent retry: keep trying until connected
+            runOnUiThread(() -> status.setText("Подключаюсь…"));
+            try { Thread.sleep(5000); } catch (InterruptedException ignored) {}
+            connect();
         }
     }
 
