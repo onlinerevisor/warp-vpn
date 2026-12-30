@@ -191,40 +191,23 @@ public class MainActivity extends Activity {
         try {
             SharedPreferences prefs = getSharedPreferences("warp", MODE_PRIVATE);
             if (!prefs.contains("privateKey")) register(prefs);
-            // measure all endpoints, pick fastest handshake
-            String bestEp = null; long bestMs = Long.MAX_VALUE;
-            java.util.List<String> savedBlocked = blockedPrefixes;
-            blockedPrefixes = null;
             for (String ep : ENDPOINTS) {
                 if (gen != generation || !running) return;
                 Config cfg = buildConfig(prefs, ep);
                 backend.setState(tunnel, Tunnel.State.DOWN, null);
-                long t0 = System.currentTimeMillis();
                 backend.setState(tunnel, Tunnel.State.UP, cfg);
                 running = true;
-                for (int i = 0; i < 6; i++) {
-                    Thread.sleep(500);
-                    if (backend.getStatistics(tunnel).totalRx() > 0) {
-                        long ms = System.currentTimeMillis() - t0;
-                        if (ms < bestMs) { bestMs = ms; bestEp = ep; }
-                        break;
-                    }
-                }
-                runOnUiThread(() -> status.setText(lastState));
-            }
-            blockedPrefixes = savedBlocked;
-            if (bestEp != null) {
-                Config cfg = buildConfig(prefs, bestEp);
-                backend.setState(tunnel, Tunnel.State.DOWN, null);
-                backend.setState(tunnel, Tunnel.State.UP, cfg);
+                boolean ok = false;
                 for (int i = 0; i < 10; i++) {
                     Thread.sleep(500);
-                    if (backend.getStatistics(tunnel).totalRx() > 0) break;
+                    if (backend.getStatistics(tunnel).totalRx() > 0) { ok = true; break; }
                 }
-                lastState = "Zello, WhatsApp, Telegram, Facebook, YouTube, Instagram. Теперь шахтёры и никто кроме тебя их не видит 🤫";
-                runOnUiThread(() -> { status.setText(lastState); if (anim != null) anim.setMode(2); });
-                watch(prefs);
-                return;
+                if (ok) {
+                    lastState = "Zello, WhatsApp, Telegram, Facebook, YouTube, Instagram. Теперь шахтёры и никто кроме тебя их не видит 🤫";
+                    runOnUiThread(() -> { status.setText(lastState); if (anim != null) anim.setMode(2); });
+                    watch(prefs);
+                    return;
+                }
             }
             // all endpoints failed: regenerate config and keep trying silently
             lastState = "Копаю туннель, когда докопаю — сообщу"; runOnUiThread(() -> status.setText(lastState));
