@@ -103,15 +103,16 @@ public class AnimView extends View {
         } else if (mode == 2) {
             cutaway(cv);
             rrect(cv, 330, 520, 620, 145, 64, Color.rgb(34,25,17));
-            if (t < 900) {
+            if (t < 500) {
                 Random r = new Random(t / 120 + 200);
                 for (int i = 0; i < 12; i++) {
                     float rx = 950 + r.nextInt(100), ry = 525 + r.nextInt(120);
                     poly(cv, new float[]{rx,ry, rx+24,ry+10, rx+11,ry+28}, Color.rgb(105,105,120));
                 }
             }
-            float trainX = -840 + (t / 24f) % 2200;
-            train(cv, trainX, 560);
+            float trainX = -200 + t / 14f;
+            if (trainX < 1450) train(cv, trainX, 560);
+            else { postInvalidateDelayed(1000); return; }
         } else {
             cutaway(cv);
             miner(cv, 322, 528, false);
