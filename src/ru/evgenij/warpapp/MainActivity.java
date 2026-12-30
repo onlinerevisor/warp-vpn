@@ -57,6 +57,8 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         instance = this;
+        getWindow().setStatusBarColor(android.graphics.Color.BLACK);
+        getWindow().getDecorView().setSystemUiVisibility(0);
         Updater.check(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
