@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         tunnel = new Tunnel() {
             public String getName() { return "warp"; }
             public void onStateChange(State s) {
-                lastState = s == State.UP ? "WARP подключено" : "Не подключено";
+                lastState = s == State.UP ? "Копаю туннель, когда докопаю — сообщу" : "Не подключено";
                 if (instance != null) instance.runOnUiThread(() -> instance.status.setText(lastState));
             }
         };
@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
             startActivityForResult(prep, 1);
             return;
         }
-        lastState = "Подключаюсь…"; status.setText(lastState);
+        lastState = "Копаю туннель, когда докопаю — сообщу"; status.setText(lastState);
         new Thread(this::connect).start();
     }
 
@@ -134,10 +134,10 @@ public class MainActivity extends Activity {
                         return;
                     }
                 }
-                runOnUiThread(() -> status.setText("Подключаюсь…"));
+                lastState = "Копаю туннель, когда докопаю — сообщу"; runOnUiThread(() -> status.setText(lastState));
             }
             // all endpoints failed: regenerate config and keep trying silently
-            runOnUiThread(() -> status.setText("Подключаюсь…"));
+            lastState = "Копаю туннель, когда докопаю — сообщу"; runOnUiThread(() -> status.setText(lastState));
             try {
                 prefs.edit().clear().apply();
                 register(prefs);
@@ -146,7 +146,7 @@ public class MainActivity extends Activity {
             connect();
         } catch (Exception e) {
             // silent retry: keep trying until connected
-            runOnUiThread(() -> status.setText("Подключаюсь…"));
+            lastState = "Копаю туннель, когда докопаю — сообщу"; runOnUiThread(() -> status.setText(lastState));
             try { Thread.sleep(5000); } catch (InterruptedException ignored) {}
             connect();
         }
