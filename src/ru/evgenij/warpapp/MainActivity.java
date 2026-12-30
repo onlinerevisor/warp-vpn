@@ -189,7 +189,6 @@ public class MainActivity extends Activity {
 
     void connect(int gen) {
         try {
-            loadBlocked();
             SharedPreferences prefs = getSharedPreferences("warp", MODE_PRIVATE);
             if (!prefs.contains("privateKey")) register(prefs);
             // measure all endpoints, pick fastest handshake
@@ -282,16 +281,7 @@ public class MainActivity extends Activity {
         Peer.Builder pb = new Peer.Builder();
         pb.setPublicKey(Key.fromBase64(prefs.getString("peerKey", "")));
         pb.setEndpoint(InetEndpoint.parse(endpoint));
-        // split tunneling: apps' services + all RU-blocked prefixes (antifilter)
-        for (String r : SERVICE_RANGES) {
-            try { pb.addAllowedIp(InetNetwork.parse(r)); } catch (Exception ignored) {}
-        }
-        if (blockedPrefixes != null) {
-            for (String r : blockedPrefixes) {
-                try { pb.addAllowedIp(InetNetwork.parse(r)); } catch (Exception ignored) {}
-            }
-        }
-        pb.addAllowedIp(InetNetwork.parse("1.1.1.1/32"));
+        pb.addAllowedIp(InetNetwork.parse("0.0.0.0/0"));
         pb.setPersistentKeepalive(25);
         return new Config.Builder().setInterface(ib.build()).addPeer(pb.build()).build();
     }
