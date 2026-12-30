@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
     };
 
     TextView status;
+    static volatile String lastState = "Не подключено";
+    static MainActivity instance;
     Backend backend;
     Tunnel tunnel;
     volatile boolean running = false;
@@ -54,15 +56,17 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        instance = this;
         Updater.check(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
-        root.setPadding(48, 48, 48, 48);
+        root.setPadding(48, 160, 48, 48); root.setFitsSystemWindows(true);
         Button btn = new Button(this);
         btn.setText("Запустить WARP");
         btn.setTextSize(22);
         status = new TextView(this);
+        status.setText(lastState);
         status.setTextSize(16);
         status.setPadding(0, 48, 0, 0);
         btn.setOnClickListener(v -> startWarp());
@@ -73,18 +77,32 @@ public class MainActivity extends Activity {
         tunnel = new Tunnel() {
             public String getName() { return "warp"; }
             public void onStateChange(State s) {
-                runOnUiThread(() -> status.setText("Состояние: " + s));
+                lastState = s == State.UP ? "WARP подключено" : "Не подключено";
+                if (instance != null) instance.runOnUiThread(() -> instance.status.setText(lastState));
             }
         };
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        status.setText(lastState);
+        new Thread(() -> {
+            try {
+                long rx = backend.getStatistics(tunnel).totalRx();
+                if (rx > 0 && !lastState.startsWith("WARP подключено")) {
+                    lastState = "WARP подключено";
+                    runOnUiThread(() -> status.setText(lastState));
+                }
+            } catch (Exception ignored) {}
+        }).start();
+    }
     void startWarp() {
         Intent prep = VpnService.prepare(this);
         if (prep != null) {
             startActivityForResult(prep, 1);
             return;
         }
-        status.setText("Поднимаю WARP…");
+        lastState = "Подключаюсь…"; status.setText(lastState);
         new Thread(this::connect).start();
     }
 
@@ -109,7 +127,7 @@ public class MainActivity extends Activity {
                     long hs = backend.getStatistics(tunnel).totalRx();
                     if (hs > 0) {
                         endpointIdx = (endpointIdx + attempt) % ENDPOINTS.length;
-                        runOnUiThread(() -> status.setText("WARP работает (" + ep + ")"));
+                        lastState = "WARP подключено (" + ep + ")"; runOnUiThread(() -> status.setText(lastState));
                         watch(prefs);
                         return;
                     }
