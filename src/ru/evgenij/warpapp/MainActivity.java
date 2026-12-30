@@ -74,6 +74,11 @@ public class MainActivity extends Activity {
         status.setPadding(0, 48, 0, 0);
         btn.setOnClickListener(v -> startWarp());
         root.addView(btn);
+        Button btnOff = new Button(this);
+        btnOff.setText("Отключить туннель");
+        btnOff.setTextSize(22);
+        btnOff.setOnClickListener(v -> stopWarp());
+        root.addView(btnOff);
         root.addView(status);
         anim = new AnimView(this);
         anim.setLayoutParams(new LinearLayout.LayoutParams(
@@ -103,6 +108,15 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }).start();
     }
+    void stopWarp() {
+        running = false;
+        new Thread(() -> {
+            try { backend.setState(tunnel, Tunnel.State.DOWN, null); } catch (Exception ignored) {}
+            lastState = "Не подключено";
+            runOnUiThread(() -> { status.setText(lastState); if (anim != null) anim.setMode(0); });
+        }).start();
+    }
+
     void startWarp() {
         Intent prep = VpnService.prepare(this);
         if (prep != null) {
