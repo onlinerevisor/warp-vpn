@@ -172,7 +172,13 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {}
             }
         } catch (Exception ignored) {}
-        blockedPrefixes = list;
+        // aggregate to /16: Android VPN parcel limit ~1MB, 13k routes overflow it
+        java.util.Set<String> agg = new java.util.HashSet<>();
+        for (String r : list) {
+            String[] parts = r.split("[./]");
+            agg.add(parts[0] + "." + parts[1] + ".0.0/16");
+        }
+        blockedPrefixes = new java.util.ArrayList<>(agg);
     }
 
     void connect(int gen) {
