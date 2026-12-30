@@ -139,6 +139,8 @@ public class MainActivity extends Activity {
     }
 
     static final String[] SERVICE_RANGES = {
+        // Zello (Google Cloud)
+        "34.149.125.0/24","34.128.0.0/10","35.192.0.0/12",
         // Telegram
         "91.108.0.0/16","149.154.160.0/20","185.76.151.0/24",
         // Meta (WhatsApp/Facebook/Instagram)
