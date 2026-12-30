@@ -282,6 +282,7 @@ public class MainActivity extends Activity {
         pb.setPublicKey(Key.fromBase64(prefs.getString("peerKey", "")));
         pb.setEndpoint(InetEndpoint.parse(endpoint));
         pb.addAllowedIp(InetNetwork.parse("0.0.0.0/0"));
+        pb.addAllowedIp(InetNetwork.parse("::/0"));
         pb.setPersistentKeepalive(25);
         return new Config.Builder().setInterface(ib.build()).addPeer(pb.build()).build();
     }
