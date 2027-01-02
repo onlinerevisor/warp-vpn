@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
     void connect(int gen) {
         try {
             SharedPreferences prefs = getSharedPreferences("warp", MODE_PRIVATE);
-            if (!prefs.contains("privateKey")) register(prefs);
+            ensureValidConfig(prefs, gen);
             for (String ep : ENDPOINTS) {
                 if (gen != generation || !running) return;
                 Config cfg = buildConfig(prefs, ep);
@@ -203,6 +203,7 @@ public class MainActivity extends Activity {
                     if (backend.getStatistics(tunnel).totalRx() > 0) { ok = true; break; }
                 }
                 if (ok) {
+                    prefs.edit().remove("lastError").apply();
                     lastState = "Zello, WhatsApp, Telegram, Facebook, YouTube, Instagram. Теперь шахтёры и никто кроме тебя их не видит 🤫";
                     runOnUiThread(() -> { status.setText(lastState); if (anim != null) anim.setMode(2); });
                     watch(prefs);
@@ -212,18 +213,23 @@ public class MainActivity extends Activity {
             // all endpoints failed: regenerate config and keep trying silently
             lastState = "Копаю туннель, когда докопаю — сообщу"; runOnUiThread(() -> status.setText(lastState));
             try {
-                prefs.edit().clear().apply();
-                register(prefs);
+                clearConfig(prefs);
+                register(prefs, gen);
             } catch (Exception ignored) { Thread.sleep(5000); }
             endpointIdx = 0;
             if (gen == generation && running) connect(gen);
         } catch (Exception e) {
             if (gen != generation || !running) return;
+            if (e.getClass().getSimpleName().contains("KeyFormat")) {
+                clearConfig(getSharedPreferences("warp", MODE_PRIVATE));
+            }
             lastState = "Ошибка: " + e.getClass().getSimpleName() + " " + e.getMessage();
             getSharedPreferences("warp", MODE_PRIVATE).edit()
                 .putString("lastError", lastState).apply();
             runOnUiThread(() -> status.setText(lastState));
-            try { Thread.sleep(5000); } catch (InterruptedException ignored) {}
+            // Пауза перед новым циклом, чтобы ошибка была видна, а не мигала;
+            // ручное отключение (generation/running) прерывает ожидание.
+            if (!sleepAlive(gen, 15000)) return;
             if (gen == generation && running) connect(gen);
         }
     }
@@ -244,6 +250,32 @@ public class MainActivity extends Activity {
                     }
                 } else { still = 0; lastRx = rx; }
             } catch (Exception e) { return; }
+        }
+    }
+
+    static boolean validKey(String v) {
+        if (v == null || v.trim().isEmpty()) return false;
+        try { Key.fromBase64(v.trim()); return true; }
+        catch (Exception e) { return false; }
+    }
+    static boolean validConfig(SharedPreferences prefs) {
+        if (!validKey(prefs.getString("privateKey", ""))) return false;
+        if (!validKey(prefs.getString("peerKey", ""))) return false;
+        String a4 = prefs.getString("addr4", "");
+        if (a4 == null || !a4.matches("\\d+\\.\\d+\\.\\d+\\.\\d+/32")) return false;
+        String a6 = prefs.getString("addr6", "");
+        if (a6 != null && !a6.isEmpty() && !a6.contains("/128")) return false;
+        return true;
+    }
+    static void clearConfig(SharedPreferences prefs) {
+        prefs.edit().remove("privateKey").remove("peerKey")
+            .remove("addr4").remove("addr6").remove("lastError").commit();
+    }
+    void ensureValidConfig(SharedPreferences prefs, int gen) throws Exception {
+        if (!validConfig(prefs)) {
+            clearConfig(prefs);
+            register(prefs, gen);
+            if (!validConfig(prefs)) throw new IllegalStateException("Cloudflare вернул неполный конфиг");
         }
     }
 
@@ -270,49 +302,114 @@ public class MainActivity extends Activity {
         return new Config.Builder().setInterface(ib.build()).addPeer(pb.build()).build();
     }
 
-    static okhttp3.Dns dohDns() {
+    void setStatusText(String t) {
+        lastState = t;
+        runOnUiThread(() -> status.setText(t));
+    }
+    boolean aliveGen(int gen) { return gen == generation && running; }
+    boolean sleepAlive(int gen, long ms) {
+        long end = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < end) {
+            if (!aliveGen(gen)) return false;
+            try { Thread.sleep(Math.min(500, end - System.currentTimeMillis())); }
+            catch (InterruptedException e) { return false; }
+        }
+        return aliveGen(gen);
+    }
+
+    // Ручной DNS-запрос к заданному резолверу: запасной путь, когда системный
+    // DNS провайдера не отвечает или отдаёт мусор (другой регион, Подмосковье).
+    static java.util.List<InetAddress> manualDns(String server, String hostname) throws Exception {
+        java.io.ByteArrayOutputStream q = new java.io.ByteArrayOutputStream();
+        q.write(new byte[]{0x12,0x34,0x01,0x00,0x00,0x01,0x00,0x00,0x00,0x00,0x00,0x00});
+        for (String part : hostname.split("\\.")) { q.write(part.length()); q.write(part.getBytes("UTF-8")); }
+        q.write(0); q.write(new byte[]{0x00,0x01,0x00,0x01});
+        java.net.DatagramSocket sock = new java.net.DatagramSocket();
+        try {
+            sock.setSoTimeout(8000);
+            byte[] qb = q.toByteArray();
+            sock.send(new java.net.DatagramPacket(qb, qb.length,
+                InetAddress.getByName(server), 53));
+            byte[] buf = new byte[1024];
+            java.net.DatagramPacket resp = new java.net.DatagramPacket(buf, buf.length);
+            sock.receive(resp);
+            java.util.List<InetAddress> out = new java.util.ArrayList<>();
+            int pos = 12;
+            while (buf[pos] != 0) pos += buf[pos] + 1;
+            pos += 5;
+            int answers = ((buf[6] & 0xff) << 8) | (buf[7] & 0xff);
+            for (int i = 0; i < answers; i++) {
+                if ((buf[pos] & 0xc0) == 0xc0) pos += 2;
+                else { while (buf[pos] != 0) pos += buf[pos] + 1; pos++; }
+                int type = ((buf[pos] & 0xff) << 8) | (buf[pos+1] & 0xff);
+                int rdlen = ((buf[pos+8] & 0xff) << 8) | (buf[pos+9] & 0xff);
+                pos += 10;
+                if (type == 1 && rdlen == 4)
+                    out.add(InetAddress.getByAddress(
+                        new byte[]{buf[pos],buf[pos+1],buf[pos+2],buf[pos+3]}));
+                pos += rdlen;
+            }
+            if (out.isEmpty()) throw new java.net.UnknownHostException(hostname);
+            return out;
+        } finally { sock.close(); }
+    }
+
+    // Каждая попытка регистрации — свой путь к api.cloudflareclient.com:
+    // системный DNS, затем запасные резолверы 1.1.1.1 / 8.8.8.8 / 77.88.8.8 / 9.9.9.9.
+    static okhttp3.Dns dnsForAttempt(int attempt) {
+        String[] resolvers = {null, "1.1.1.1", "8.8.8.8", "77.88.8.8", "9.9.9.9", null};
+        String resolver = resolvers[Math.min(attempt, resolvers.length - 1)];
         return hostname -> {
-            try { return okhttp3.Dns.SYSTEM.lookup(hostname); }
-            catch (Exception e) {
-              try {
-                // manual DNS query to 1.1.1.1
-                java.io.ByteArrayOutputStream q = new java.io.ByteArrayOutputStream();
-                q.write(new byte[]{0x12,0x34,0x01,0x00,0x00,0x01,0x00,0x00,0x00,0x00,0x00,0x00});
-                for (String part : hostname.split("\\.")) { q.write(part.length()); q.write(part.getBytes("UTF-8")); }
-                q.write(0); q.write(new byte[]{0x00,0x01,0x00,0x01});
-                java.net.DatagramSocket sock = new java.net.DatagramSocket();
-                sock.setSoTimeout(5000);
-                byte[] qb = q.toByteArray();
-                sock.send(new java.net.DatagramPacket(qb, qb.length,
-                    java.net.InetAddress.getByName("1.1.1.1"), 53));
-                byte[] buf = new byte[1024];
-                java.net.DatagramPacket resp = new java.net.DatagramPacket(buf, buf.length);
-                sock.receive(resp); sock.close();
-                java.util.List<java.net.InetAddress> out = new java.util.ArrayList<>();
-                int pos = 12;
-                while (buf[pos] != 0) pos += buf[pos] + 1;
-                pos += 5;
-                int answers = ((buf[6] & 0xff) << 8) | (buf[7] & 0xff);
-                for (int i = 0; i < answers; i++) {
-                    if ((buf[pos] & 0xc0) == 0xc0) pos += 2;
-                    else { while (buf[pos] != 0) pos += buf[pos] + 1; pos++; }
-                    int type = ((buf[pos] & 0xff) << 8) | (buf[pos+1] & 0xff);
-                    int rdlen = ((buf[pos+8] & 0xff) << 8) | (buf[pos+9] & 0xff);
-                    pos += 10;
-                    if (type == 1 && rdlen == 4)
-                        out.add(java.net.InetAddress.getByAddress(
-                            new byte[]{buf[pos],buf[pos+1],buf[pos+2],buf[pos+3]}));
-                    pos += rdlen;
+            if (resolver == null) {
+                try { return okhttp3.Dns.SYSTEM.lookup(hostname); }
+                catch (Exception e) {
+                    try { return manualDns("1.1.1.1", hostname); }
+                    catch (Exception ex) { throw new java.net.UnknownHostException(hostname); }
                 }
-                if (out.isEmpty()) throw new java.net.UnknownHostException(hostname);
-                return out;
-              } catch (java.net.UnknownHostException u) { throw u; }
-              catch (Exception ex) { throw new java.net.UnknownHostException(hostname); }
+            }
+            try { return manualDns(resolver, hostname); }
+            catch (Exception e) {
+                try { return okhttp3.Dns.SYSTEM.lookup(hostname); }
+                catch (Exception ex) { throw new java.net.UnknownHostException(hostname); }
             }
         };
     }
 
-    void register(SharedPreferences prefs) throws Exception {
+    // Регистрация с повторными попытками: в регионах, где провайдер режет или
+    // сильно замедляет api.cloudflareclient.com (SocketTimeoutException),
+    // одна попытка с коротким тайм-аутом не проходит. 6 попыток, паузы растут,
+    // тайм-ауты увеличены, статус попытки виден, отключение прерывает всё.
+    void register(SharedPreferences prefs, int gen) throws Exception {
+        final int attempts = 6;
+        int[] pauses = {3, 6, 12, 20, 30};
+        Exception last = null;
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            if (!aliveGen(gen)) throw new InterruptedException("Отключено пользователем");
+            setStatusText("Регистрирую ключ в Cloudflare: попытка " + (attempt + 1)
+                    + " из " + attempts + "…");
+            try {
+                registerOnce(prefs, attempt);
+                return;
+            } catch (Exception e) {
+                last = e;
+                if (!aliveGen(gen)) throw e;
+                if (attempt < attempts - 1) {
+                    int pause = pauses[attempt];
+                    setStatusText("Сервер регистрации не ответил (попытка " + (attempt + 1)
+                            + " из " + attempts + ": " + e.getClass().getSimpleName()
+                            + "), повтор через " + pause + " с…");
+                    if (!sleepAlive(gen, pause * 1000L))
+                        throw new InterruptedException("Отключено пользователем");
+                }
+            }
+        }
+        throw new IllegalStateException("Не удалось зарегистрироваться в Cloudflare за "
+                + attempts + " попыток: "
+                + (last == null ? "" : last.getClass().getSimpleName() + " " + last.getMessage())
+                + ". Проверь интернет или попробуй другую сеть (Wi-Fi/мобильная).");
+    }
+
+    void registerOnce(SharedPreferences prefs, int attempt) throws Exception {
         KeyPair kp = new KeyPair();
         JSONObject body = new JSONObject();
         body.put("key", kp.getPublicKey().toBase64());
@@ -323,7 +420,14 @@ public class MainActivity extends Activity {
         body.put("serial_number", "");
         body.put("locale", "ru_RU");
         body.put("type", "Android");
-        okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder().dns(dohDns()).build();
+        okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder()
+            .dns(dnsForAttempt(attempt))
+            .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build();
         okhttp3.Request req = new okhttp3.Request.Builder()
             .url("https://api.cloudflareclient.com/v0a5641/reg")
             .header("User-Agent", "okhttp/3.12.1")
@@ -334,17 +438,26 @@ public class MainActivity extends Activity {
         String respText;
         try (okhttp3.Response r = client.newCall(req).execute()) {
             respText = r.body().string();
+            if (!r.isSuccessful())
+                throw new java.io.IOException("Cloudflare HTTP " + r.code());
         }
         JSONObject resp = new JSONObject(respText);
         JSONObject cfg = resp.getJSONObject("config");
         JSONObject peer = cfg.getJSONArray("peers").getJSONObject(0);
         JSONObject iface = cfg.getJSONObject("interface");
         JSONObject addrs = iface.getJSONObject("addresses");
-        prefs.edit()
+        String peerKey = peer.optString("public_key", "");
+        String v4 = addrs.optString("v4", "");
+        String v6 = addrs.optString("v6", "");
+        if (!validKey(peerKey) || v4.isEmpty())
+            throw new IllegalStateException("Cloudflare вернул неполный конфиг");
+        boolean saved = prefs.edit()
             .putString("privateKey", kp.getPrivateKey().toBase64())
-            .putString("peerKey", peer.getString("public_key"))
-            .putString("addr4", addrs.getString("v4") + "/32")
-            .putString("addr6", addrs.optString("v6", "").isEmpty() ? "" : addrs.getString("v6") + "/128")
-            .apply();
+            .putString("peerKey", peerKey)
+            .putString("addr4", v4 + "/32")
+            .putString("addr6", v6.isEmpty() ? "" : v6 + "/128")
+            .remove("lastError")
+            .commit();
+        if (!saved) throw new IllegalStateException("Не удалось сохранить конфиг");
     }
 }
